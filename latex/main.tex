@@ -7,6 +7,11 @@
 \usepackage[colorlinks=true,allcolors=blue]{hyperref}
 \usepackage[acronym,toc,nonumberlist,nogroupskip,nopostdot]{glossaries-extra}
 \usepackage{cleveref}
+\usepackage{amsmath}
+\usepackage{algorithm}
+\usepackage{algorithmic}
+\floatstyle{ruled}
+\restylefloat{algorithm}
 
 \setabbreviationstyle[acronym]{long-short}
 \glsdisablehyper
@@ -56,47 +61,47 @@ We are also going to study overgeneralisation; this occurs when an agent stops t
 
 Now let's look at all this in a bit more detail.
 
-\subsection{What is Slotted ALOHA?}
+\section{The Model}
 
-Bertsekas and Gallager \cite[Ch.~4]{bertsekas1992data} model a set of nodes transmitting packets over a shared channel. We are going to treat each node as an agent, and so we will have multiple agents trying to transmit packets of data. If multiple agents try at the same time, they will collide, and our receiver will recieve nothing; that is our miscoordination. And at the same time, if multiple agents transmit nothing, then we will simply receive no data, which is also miscoordination. To summarise what we are trying to achieve, "The problem is somehow to coordinate the use of the channel so that exactly one node is transmitting for an appreciable fraction of the time. " \cite{bertsekas1992data}
-
-The specific real world use case we are going to use is vehicular uplink access. In simple terms, we have multiple vehicles (agents) that are trying to communicate with 1 central node such as a satellite. These vehicles are going to communicate with the central node using a slotted random access channel.
-
-The idealised slotted multiaccess model is defined by the following
-assumptions, which follow \cite{bertsekas1992data}.
+We have n transmitting nodes with 1 single receiver, we will treat each node as its own agent. Let us examine some assumptions from Bertsekas and Gallager \cite[Sec.~4.2.1]{bertsekas1992data}.
 
 \begin{assumption}[Slotted system]\label{asm:slots}
-  Time is indexed by $t \in \mathbb{N}$. Every packet is of equal length
-  and occupies exactly one unit interval $[t,\,t+1)$, called slot $t$.
-  All nodes share a common slot boundary, so a transmission begun in
-  slot $t$ is complete before slot $t+1$ begins.
+  Time is indexed by $t \in \mathbb{Z}^{+}$ (including 0), every slot is one time unit: $[t, t+1]$ and has equal length.
 \end{assumption}
 
-Let us have a look at the slotted ALOHA algorithm as defined by Bertsekas and Gallager \cite[Sec.~4.2.2]{bertsekas1992data}.
+\begin{assumption}[Poisson Arrivals]\label{asm:arrivals}
+  Let packets arrive as a poisson process at each of the n nodes, each of rate $\frac{\lambda}{n}$.
+\end{assumption}
 
-\begin{definition}[Slotted Aloha]\label{def:aloha}
-  Fix $n$ nodes and a transmission probability $p \in (0,1)$. In each
-  slot $t$, every node holding an undelivered packet transmits it with
-  probability $p$ and stays silent with probability $1-p$,
-  independently of all other nodes and of all previous slots. A node
-  whose transmission collides keeps the packet and repeats the
-  procedure in the following slot.
-\end{definition}
+\begin{assumption}[Collision channel]\label{asm:collision}
+  If two or more nodes send a packet in the same time slot, we have a collision. A collision means that the receiver obtains no data.
+\end{assumption}
 
-Most importantly, we need to consider collisions and what to do when they occur. If we have 2 nodes transmit a packet of data instantenously then we have a collision and both packets of data become backlogged. 
+\begin{assumption}[Immediate feedback]\label{asm:feedback}
+  When nodes transmits their packet of data, they receive immediate feedback. This means that each node receives a 0 if no packet was received, 1 if 1 packet was received, and e if a collision happened.
+\end{assumption}
 
-\subsection{What is miscoordination?}
+\begin{assumption}[Backlog]\label{asm:backlog}
+  If an error occurs, we simply backlog the packet of data, and try to send it again in the next time interval
+\end{assumption}
 
+\subsection{The Slotted Multiaccess Channel}
 
+\begin{assumption}[Finite nodes]\label{asm:finitenode}
+  The number of nodes n is finite, fixed, and known.
+\end{assumption}
 
-\subsection{Why does miscoordination occur?}
-
-\section{The Dynamics of RL in CMS}
-THE SECTION TITLE NEEDS TO BE CHANGED.
-
-\subsection{Premilinary Definitions and Notation}
+\subsection{Slotted ALOHA and the Coordinated Bound}
 
 
+
+\subsection{Miscoordination and Relative Overgeneralization}
+
+\subsection{Regret}
+
+\subsection{Benchmarking}
+
+\section{Introduction to RL}
 
 \subsection{Q-Learning}
 
@@ -118,29 +123,60 @@ $$
 
 where $a$ is the action, $a' \in A$ , and T is the temperature.
 
-could we simulate some embedded systems stuff here? Can we look at how T affects how many iterations needed to meet P=0.99 or something like that?? Gemini suggests Slotted ALOHA Medium Access Control (MAC)
-
 Let's have a look at a formula that takes Q-Learning and applies it to join multi agents where the agents are joint action learners \cite{claus1998dynamics}
 
-Instead of using the ``q-value``, let's use the expected value as described in \cite{claus1998dynamics}:
+Instead of using the ``q-value``, let's use the expected value as described by Claus and Boutilier \cite{claus1998dynamics}:
 
 $$
 EV(a^i) = \sum_{a^{-i} \in A_{-i} }^{} Q(a^{-i} \cup \{a^i\}) \Pi_{j \neq i}^{}\mathbb{P}_{a^{-i}[j]}^{i}.
 $$
 
+\section{Taming Miscoordination}
+
+
 Now we can compare how our system learns between JAL and IL.
 
-\section{Taming miscoordination}
+\section{Taming Overgeneralisation}
 
-We are going to have a look at some algorithms proposed in the paper by Kuba et al.~\cite{Kuba2021HATRPO}.
+\subsection{Optimistic Deep Q-Learning}
+This is for \cite{omidshafiei2017}
 
-\subsection{Multi-Agent Policy Iteration with Monotonic Improvement Guarantee}
+\subsection{Optimistic MAPPO}
 
-\subsection{HATRPO}
+\subsubsection{MAPPO}
 
-\subsection{HAPPO}
+Before getting into Optimistic MAPPO, we need to understand MAPPO - Multi-Agent Proximal Policy Optimisation. We are going to reword Appendix A (MAPPO Details) from Chao Yu and Akash Velu \cite{yu2022} to make it a bit simpler and remove the unneccessary details.
 
-\section{Using Nested Learning}
+We are going to introduce 2 neural networks. If the agents are not all identical, we can give each network their own pair of neural networks. However, if all agents are identical, we can simply use 1 pair of networks for all the agents.
+
+\begin{definition}[Actor Network]\label{ActorNetwork}
+  A neural network with parameters $\boldsymbol{\theta}$ that maps agent $a$'s observation $o_t^{(a)}$ at time $t$ to a categorical distribution over its action set, from which the action $u_t^{(a)}$ is sampled.
+\end{definition}
+
+The actor network \cref{ActorNetwork}  is trained to maximize the objective
+\newline $L(\theta)\hspace{-3pt} = [\frac{1}{Bn} \sum\limits_{i = 1}^{B} \sum\limits_{k = 1}^n \text{min}( r_{\theta, i}^{(k)}A_i^{(k)}, \text{clip}( r_{\theta, i}^{(k)}, 1 - \epsilon, 1 + \epsilon) A_i^{(k)})] + \sigma \frac{1}{Bn} \sum\limits_{i = 1}^{B} \sum\limits_{k = 1}^n \hspace{-2pt} S[\pi_{\theta}(o_i^{(k)}))]$,
+where $r_{\theta, i}^{(k)} = \frac{\pi_{\theta}(a_i^{(k)}|o_i^{(k)})}{\pi_{\theta_{old}}(a_i^{(k)}|o_i^{(k)})}$. $A_i^{(k)}$ is computed using the GAE method, $S$ is the policy entropy, and $\sigma$ is the entropy coefficient hyperparameter. 
+
+\begin{definition}[Critic Network]\label{CriticNetwork}
+  A neural network $V_{\phi} : S \to \mathbb{R}$.
+\end{definition}
+
+The critic network \cref{CriticNetwork} is trained to minimize the loss function
+\newline $L(\phi) = \frac{1}{Bn}\sum\limits_{i = 1}^{B} \sum\limits_{k = 1}^n(\text{max}\lbrack(V_\phi(s_i^{(k)})-\hat{R_i})^2,(\text{clip}(V_\phi(s_i^{(k)}),V_{\phi_{old}}(s_i^{(k)})-\varepsilon,V_{\phi_{old}}(s_i^{(k)})+\varepsilon)-\hat{R_i})^2\rbrack$, where $\hat{R_i}$ is the discounted reward-to-go.
+
+In the loss functions above, $B$ refers to the batch size and $n$ refers to the number of agents. 
+
+Following Wenshuai Zhao et al.~\cite{zhao2025}, each agent learns a centralised (meaning that the network looks at the global state) $V(s)$ \cref{CriticNetwork}. The individual policy is updated via maximising the following objective
+
+$$
+\max_{\pi_{\theta^i}} \mathbb{E}_{(s^i,a^i) \sim \pi^i} [\min(r(\theta)A(s^i, a^i), \text{clip}(r(\theta),1 \pm \epsilon)A(s^i, a^i))]
+$$
+
+where $\epsilon$ is the clipping threshold and $r(\theta)$ is defined by
+
+$$
+r(\theta) = \frac{\pi_{\theta^i}(a_t^i | s_t^i)}{\pi_{\theta_{old}^i}(a_t^i | s_t^i)}.
+$$
 
 \section{Conclusion}
 
