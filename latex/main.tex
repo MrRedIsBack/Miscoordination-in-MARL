@@ -39,65 +39,33 @@
 
 \section{Introduction}
 
-Imagine a road with multiple vehicles. Let's further imagine that all these vehicles want to send some data to a single satellite. The scenario is that we have multiple transmitters and 1 receiver, so how do the vehicles effictively communicate with the satellite without being told how to.
+\subsection{Benchmarking Model}
 
-CLAUDE: NEED TO CITE AND REWORD
-They cannot simply transmit. A vehicle without an uplink grant is not yet
-addressable, so it must first announce itself on the random access channel by
-selecting one of a small set of shared tags, called preambles, and sending it in
-a designated access occasion. If no other vehicle selects the same preamble in
-the same occasion, it is heard and granted resources; if two or more do, they
-receive the same response and are allocated the same subsequent slot, so their
-transmissions collide, and the base station need not register that a collision
-occurred at all. The procedure is standard enough that the literature models
-it directly as slotted ALOHA, each preamble in each slot being idle, a singleton,
-or a collision.
+We are going to look at very simple matrix games for our benchmarking. These 2 games were made by Wenshuai Zhao et al.~\cite{zhao2025}. The idea is that agent 1 chooses the row and agent 2 chooses the column, or vice versa.
 
-Therefore we are going to use Slotted ALOHA as our baseline. According to a result in the book written by Bertsekas and Gallager \cite[Sec.~4.2.2]{bertsekas1992data}, which we are not going to prove as that is not the focus of the project, that the maximum possible departure rate is $\frac{1}{e} \approx 0.368$. This means that roughly 63\% of the departures are wasted.
+Game is 1 named Climbing
 
-This is miscoordination since we have identical nodes making identical decisions. This is our motivation for introducing multi-agent reinforcement learning (MARL) to try tackle this problem.
+$$
+\begin{bmatrix}
+  0 & 6 & 5 \\
+  -30 & 7 & 0 \\
+  11 & -30 & 0
+\end{bmatrix}
+$$
 
-We are also going to study overgeneralisation; this occurs when an agent stops transmitting data when other agent's are active and so the optimum is not found.
+This is an interesting game because clearly the 11 is the optimal, but it is hidden by the -30s.
 
-Now let's look at all this in a bit more detail.
+The other game is named penalty and is the matrix
 
-\section{The Model}
+$$
+\begin{bmatrix}
+  k & 0 & 10 \\
+  0 & 2 & 0 \\
+  10 & 0 & k
+\end{bmatrix}
+$$
 
-We have n transmitting nodes with 1 single receiver, we will treat each node as its own agent. Let us examine some assumptions from Bertsekas and Gallager \cite[Sec.~4.2.1]{bertsekas1992data}.
-
-\begin{assumption}[Slotted system]\label{asm:slots}
-  Time is indexed by $t \in \mathbb{Z}^{+}$ (including 0), every slot is one time unit: $[t, t+1]$ and has equal length.
-\end{assumption}
-
-\begin{assumption}[Poisson Arrivals]\label{asm:arrivals}
-  Let packets arrive as a poisson process at each of the n nodes, each of rate $\frac{\lambda}{n}$.
-\end{assumption}
-
-\begin{assumption}[Collision channel]\label{asm:collision}
-  If two or more nodes send a packet in the same time slot, we have a collision. A collision means that the receiver obtains no data.
-\end{assumption}
-
-\begin{assumption}[Immediate feedback]\label{asm:feedback}
-  When nodes transmits their packet of data, they receive immediate feedback. This means that each node receives a 0 if no packet was received, 1 if 1 packet was received, and e if a collision happened.
-\end{assumption}
-
-\begin{assumption}[Backlog]\label{asm:backlog}
-  If an error occurs, we simply backlog the packet of data, and try to send it again in the next time interval
-\end{assumption}
-
-\subsection{The Slotted Multiaccess Channel}
-
-\begin{assumption}[Finite nodes]\label{asm:finitenode}
-  The number of nodes n is finite, fixed, and known.
-\end{assumption}
-
-\subsection{Slotted ALOHA and the Coordinated Bound}
-
-\subsection{Miscoordination and Relative Overgeneralization}
-
-\subsection{Regret}
-
-\subsection{Benchmarking}
+We are going to play around with different values of k and see what the results are.
 
 \section{Preliminaries}
 
