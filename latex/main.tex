@@ -93,23 +93,54 @@ We have n transmitting nodes with 1 single receiver, we will treat each node as 
 
 \subsection{Slotted ALOHA and the Coordinated Bound}
 
-
-
 \subsection{Miscoordination and Relative Overgeneralization}
 
 \subsection{Regret}
 
 \subsection{Benchmarking}
 
-\section{Introduction to RL}
+\section{Preliminaries}
+
+\subsection{Value Functions}
+
+A value function is simply an estimate how good it is for the agent to be in a given state \cite[Sec.~3.7]{sutton2018}.
+
+For Markov Decision Proccesses, we define the state-value function\cite[Sec.~3.7]{sutton2018} as 
+
+\begin{align*}
+V_{\pi}(s) &= \, \mathbb{E}_{\pi} [G_t | S_t = s] \\
+&= \, \mathbb{E}_{\pi} \left[ \sum_{k=0}^{\infty} \gamma^k R_{t+k+1} | S_t = s \right],
+\end{align*}
+
+where $R_{t+1}$ represents the reward from action $A_t$ taken in state $S_t$.
+
+We can similarly define a function that tells us the expected return if we take action $a$ in state $s$, named the action-value function\cite[Sec.~3.7]{sutton2018}
+
+\begin{align*}
+q_{\pi} (s,a) &= \, \mathbb{E}_{\pi} [G_t | S_t = s, A_t = a] \\
+&= \, \mathbb{E}_{\pi} \left[ \sum_{k=0}^{\infty} \gamma^k R_{t+k+1} | S_t = s, A_t = a\right].
+\end{align*}
+
+\subsection{Temporal-Difference Learning}
+
+Temporal-Difference (TD) methods use experience to update the estimate, without waiting for the final outcome\cite[Sec.~6]{sutton2018}.
+
+The simplest TD method makes the update 
+
+$$
+V(S_t) \leftarrow V(S_t) + \alpha \left[ R_{t+1} + \gamma V(S_{t+1}) - V(S_t) \right].
+$$
 
 \subsection{Q-Learning}
+Now that we know what an action-value function is, we can define Q-learning~\cite{watkins1992q}.
 
-Q-learning~\cite{watkins1992q} is an algorithm often used for single-agent learning, but it can also be applied to multi-agent settings~\cite{claus1998dynamics}. In a stateless repeated game, the agent maintains a ``Q-table'' representing the expected reward for each action. Following the simplified formulation of~\cite{claus1998dynamics}, the values are updated by the following formula:
+Q-learning is a TD method and is defined by the update \cite[Sec.~6.5]{sutton2018}
+
 $$
-Q(a) \leftarrow Q(a) + \alpha(r - Q(a))
+Q(S_t,A_t) \leftarrow Q(S_t, A_t) + \alpha \left[ R_{t+1} + \gamma \max_{a} Q(S_{t+1},a) - Q(S_t,A_t) \right].
 $$
-where $\alpha$ ($0 \leq \alpha \leq 1$) is the learning rate and $r$ is the reward received by performing the action.
+
+Q-learning~\cite{watkins1992q} is an algorithm often used for single-agent learning, but it can also be applied to multi-agent settings~\cite{claus1998dynamics}.
 
 \subsection{Boltzmann Exploration} 
 
@@ -131,8 +162,45 @@ $$
 EV(a^i) = \sum_{a^{-i} \in A_{-i} }^{} Q(a^{-i} \cup \{a^i\}) \Pi_{j \neq i}^{}\mathbb{P}_{a^{-i}[j]}^{i}.
 $$
 
-\section{Taming Miscoordination}
+\subsection{Policy Gradient Methods}
 
+Let $\boldsymbol{\theta} \in \mathbb{R}^{d'}$ denote the policy's parameter vector\cite[Sec.~13]{sutton2018}.
+
+All methods that follow the following general schema are called policy gradient methods
+
+$$
+\boldsymbol{\theta}_{t+1} = \boldsymbol{\theta}_t + \alpha \, \widehat{\nabla J(\boldsymbol{\theta}_t)}.
+$$
+
+Methods that learn approximations to both policy and value functions are often called actor–critic methods, where the actor is the learned policy, and critic is the learned value function\cite[Sec.~13]{sutton2018}. 
+
+\subsection{The Advantage Function and Generalised Advantage Estimation}
+
+We define the advantage function\cite{schulman2018}
+
+$$
+A_{\pi, \gamma} (S_t, A_t) = Q_{\pi, \gamma} (S_t, A_t) - V_{\pi, \gamma} (S_t). 
+$$
+
+Intuitively, the advantage function is the value of this particular action minus the average value over our current policy, meaning how much better is this specific action than what I would do in this state normally.
+
+The generalized advantage estimator $GAE(\gamma, \lambda)$ is defined as
+
+$$
+\hat{A_{t}}^{GAE(\gamma, \lambda)} = \sum_{l=0}^{\infty} (\gamma \lambda)^l \delta_{t+l}^{V}.
+$$
+
+\subsection{Proximal Policy Optimisation}
+
+Let us define $r_t(\theta)$ \cite{schulman2017ppo}
+
+$$
+r_t(\theta) = \frac{\pi_{\theta}(a_t | s_t)}{\pi_{\theta_{old}}(a_t | s_t)}.
+$$
+
+Need to come back to this later cause idk what is going on
+
+\section{Taming Miscoordination}
 
 Now we can compare how our system learns between JAL and IL.
 
@@ -177,6 +245,14 @@ where $\epsilon$ is the clipping threshold and $r(\theta)$ is defined by
 $$
 r(\theta) = \frac{\pi_{\theta^i}(a_t^i | s_t^i)}{\pi_{\theta_{old}^i}(a_t^i | s_t^i)}.
 $$
+
+The advantage $A(s^i, a^i)$ is usually estimated by the generalised advantage estimator (GAE) defined as\cite{zhao2025}
+
+$$
+A_t^{GAE(\lambda, \gamma)} = \sum_{l=0}^{\infty} (\gamma \lambda)^l \delta_{t+l},
+$$
+
+where $\delta_t$ denotes the Temporal Difference (TD) error.
 
 \section{Conclusion}
 
