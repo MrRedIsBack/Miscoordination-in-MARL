@@ -158,13 +158,6 @@ $$
   \prod_{i=1}^{n} \pi^{i}(a^{i}).
 $$
 
-% WRITE (2--3 sentences): each agent is now solving a multi-armed bandit
-% problem, but a non-stationary one, because the rewards its own actions earn
-% depend on policies that are themselves still changing. This is why the
-% convergence guarantees for $Q$-learning do not apply here, and it is the
-% cleanest statement of why this problem is hard even after every source of
-% single-agent difficulty has been stripped away.
-
 \cite{claus1998dynamics, zhao2024}.
 
 \subsection{Benchmark Games}
@@ -215,6 +208,8 @@ $$
 \end{definition}
 
 The notation $\mathbf{a}^{-i}$ denotes the actions of all agents except agent $i$, therefore $\left( b^{i}, \mathbf{a}^{-i} \right)$ is the joint action in which agent $i$ plays $b^{i}$ and every other agent plays as in $\mathbf{a}$.
+
+Note to self: "THe dynamics of ..." also mentions nash and then gives an example of actions being nash but not optimal, so a good reference if needed.
 
 In other words, given the actions of the other agents, the best response is the action that produces the highest reward.
 
@@ -343,21 +338,100 @@ Since there is only one state, $V_{\bm{\pi}}$ reduces to the single number $\mat
 
 \subsection{\texorpdfstring{$Q$}{Q}-Learning}
 
-Now that we know what an action-value function is, we can define $Q$-learning \cite{watkins1992q}.
-
-$Q$-learning is a TD method and is defined by the update \cite[Sec.~6.5]{sutton2018}
+$Q$-learning \cite{watkins1992q} is a TD method and is defined by the update \cite[Sec.~6.5]{sutton2018}
 $$
   Q(S_t,A_t) \leftarrow Q(S_t, A_t)
   + \alpha \left[ R_{t+1} + \gamma \max_{a} Q(S_{t+1},a) - Q(S_t,A_t) \right].
 $$
 
-$Q$-learning \cite{watkins1992q} is an algorithm often used for single-agent learning, but it can also be applied to multi-agent settings \cite{claus1998dynamics}.
+$Q$-learning is an algorithm often used for single-agent learning, but it can also be applied to multi-agent settings \cite{claus1998dynamics}.
 
 In this project, we consider a stateless game, so we can use the formulation described by Caroline and Craig \cite{claus1998dynamics}
 
 $$
 Q(A_t) \leftarrow Q(A_t) + \alpha (R_{t+1}-Q(A_t)).
 $$
+
+When agent i is learning in a non-stationary environment, the convergence of Q-values is not guaranteed \cite{claus1998dynamics}.
+
+\subsection{Motivation}
+
+Let us run a simple Q-learning script with $\varepsilon$-greedy exploration\cite[Sec.~2.2]{sutton2018} on the penalty game and analyse the results. 
+
+The set up is as follows:
+
+\begin{itemize}
+\item neither agent will observe the actions performed by the other agent, or the q-table,
+\item we are going to use the penalty game to demonstrate miscoordination by testing various values of k,
+\item Q is initialised with a normal distribution, mean 0 and variance $1e-6$,
+\item the value of $\varepsilon$ starts at $1$ and decays by a factor of $0.998$, with a minumum value of $0.001$,
+\item for every point, we run the experiment 1000 times and take the average.
+\end{itemize}
+
+\begin{definition}[$\varepsilon$-greedy exploration]
+  Fix $\varepsilon \in [0, 1]$, which need not be constant across rounds.
+  With probability $1 - \varepsilon$ the agent takes the greedy action, the one with the highest current estimate. With probability
+  $\varepsilon$ it ignores its estimates entirely and chooses uniformly at
+  random from all available actions, including the greedy action.
+\end{definition}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.75\textwidth]{figures/code/miscoordination_tuning.png}
+  \caption{Proportion of runs in which two independent agents reach the optimal joint action using Q-learning. Each point is 1000 independent runs of 5000 rounds with $\varepsilon$-greedy exploration decaying from 1 to 0.01. Dashed lines are individual learning rates $\alpha \in \{0.01, 0.05, 0.1, 0.2, 0.5\}$; the solid line is the best learning rate at each k.}
+  \label{fig:miscoordination-tuning}
+\end{figure}
+
+\begin{table}[H]
+  \centering
+  \begin{tabular}{rrr}
+    \toprule
+    $k$ & optimal & safe \\
+    \midrule
+    $0$ & 100.0\% & 0.0\% \\
+    $-4$ & 100.0\% & 0.0\% \\
+    $-8$ & 96.8\% & 3.2\% \\
+    $-12$ & 65.8\% & 34.2\% \\
+    $-14$ & 44.8\% & 55.2\% \\
+    $-16$ & 30.6\% & 69.4\% \\
+    $-20$ & 13.6\% & 86.4\% \\
+    $-25$ & 5.6\% & 94.4\% \\
+    $-30$ & 2.2\% & 97.8\% \\
+    $-35$ & 0.9\% & 99.1\% \\
+    \bottomrule
+  \end{tabular}
+  \caption{Final outcomes of independent $Q$-learning on the penalty
+  game, as the penalty $k$ varies. Runs are classified by the joint
+  action their agents' final greedy policies select: \emph{optimal}
+  pays ten and \emph{safe} is the joint action $(2,2)$, paying two.
+  Each row is 1000 independent runs of 5000
+  rounds with $\alpha = 0.1$. No run finished on a cell paying $k$ or on one
+  paying zero, since neither is a Nash equilibrium and so neither is a
+  resting point; failing to reach an optimum therefore means settling
+  on $(2,2)$, and on nothing else.}
+  \label{tab:outcomes}
+\end{table}
+
+There is a clear pattern, as the penalty increases, our agents converge to a safe option instead of the actual optimal joint action. The reason for them converging to a safe option, in particular, the (2,2) entry, is that for both agent 1 and agent 2, their rewards are (0, 2, 0), and so indepdent of each other, their best option is always the 2nd entry. This is how miscoordination occurs. For fairly large values of k, there is no punishment for miscoordination and hence the agents converge to the true joint optimal action. We tested various values of alpha to show that that is not the cause of this phenomenen, as we can see, all alpha's have the same trend, just at slightly different rates.
+
+It is worth being precise about which failure the sweep in
+\cref{fig:miscoordination-tuning} is measuring, because the penalty game
+exhibits both of the phenomena this project is concerned with. Against a
+uniformly exploring partner, agent~1's three rows have expected utilities
+$(10+k)/3$, $2/3$ and $(10+k)/3$, so the safe row overtakes the two optimal
+rows exactly when $k < -8$. For milder penalties the optimal actions still
+look best and the agents' only real difficulty is agreeing on which of the two
+optima to take, which is miscoordination. For harsher penalties the optimal
+actions no longer look best at all, so the agents are not failing to agree so
+much as declining to try, which is relative overgeneralisation and is the
+subject of \cref{sec:overgeneralisation}. The collapse in
+\cref{fig:miscoordination-tuning} begins at $k = -8$, where the two regimes
+meet. For the remainder of this section we set the second problem aside and
+ask how the first might be addressed.
+
+\subsection{Independent Learner vs Joint Action Learner}
+
+An independent learner\cite{claus1998dynamics} algorithm is an algorithm where the agents learn the Q-values without considering the actions performed by other agents. On the other hand, a joint action learner\cite{claus1998dynamics} algorithm that learns Q-values for joint actions isntead of individual actions.
 
 \section{Taming Overgeneralisation}
 
