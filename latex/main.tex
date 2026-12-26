@@ -10,6 +10,8 @@
 \usepackage{amsmath}
 \usepackage{algorithm}
 \usepackage{algorithmic}
+\usepackage{bm}
+\usepackage{booktabs}
 \floatstyle{ruled}
 \restylefloat{algorithm}
 
@@ -39,126 +41,332 @@
 
 \section{Introduction}
 
+In this project we are going to look at stateless RL because I am lazy and want a simple benchmarking model.
+
 \subsection{Benchmarking Model}
-
-We are going to look at very simple matrix games for our benchmarking. These 2 games were made by Wenshuai Zhao et al.~\cite{zhao2025}. The idea is that agent 1 chooses the row and agent 2 chooses the column, or vice versa.
-
-Game is 1 named Climbing
-
-$$
-\begin{bmatrix}
-  0 & 6 & 5 \\
-  -30 & 7 & 0 \\
-  11 & -30 & 0
-\end{bmatrix}
-$$
-
-This is an interesting game because clearly the 11 is the optimal, but it is hidden by the -30s.
-
-The other game is named penalty and is the matrix
-
-$$
-\begin{bmatrix}
-  k & 0 & 10 \\
-  0 & 2 & 0 \\
-  10 & 0 & k
-\end{bmatrix}
-$$
-
-We are going to play around with different values of k and see what the results are.
 
 \section{Preliminaries}
 
+We first need to define what reinforcement learning is, we will examine a single agent case first, and then apply what we learned to multi agent systems, as that is the focus of this whole project. We will also briefly cover the 2 challenges that we are going to attempt to fix in this project. We are assuming the reader has a probability background but has not yet learned what reinforcement learning is.
+
+\subsection{The Reinforcement Learning Problem}
+
+Reinforcement learning is a method for an agent to learn how to interact with an environment via trial and error, so as to maximise the reward it accumulates \cite{sutton2018}. We refer to a snapshot of the environment at time $t$ as the state $S_t$.
+
+The way we describe the actions of an agent is the policy. A policy is the set of rules that the agent uses to decide how to act in each state\cite[Sec.~1.3]{sutton2018}.
+
+A reward is a function we define ourselves, indicating whether the action the agent took was good or bad. For example, a robot learning to walk might receive a negative reward for falling over and a positive reward for moving forward. The quantity the agent actually optimises is not the immediate reward but the return, the accumulated reward over time, formalised below\cite[Ch.~3]{sutton2018}.
+
+\subsection{Returns and the Objective}
+
+The immediate reward is the reward of 1 single action, this is the wrong thing to optimise for. Imagine our robot case again. Let us say that to walk forward, the robot learns that it needs to duck a bit first (to bend its knees), then we might mark that as negative reward, as its not walking forward and is getting closer to the ground. However, in the long run, this is a good action, as now the robot can start walking forward. This is precisely why we want to maximise total reward (return) not immediate rewards. We are also going to introduce a parameter, named the discount rate\cite[Sec.~3.3]{sutton2018}, that decides how much future actions should weigh into the discounted return, $\gamma \in [0,1]$.
+
+Let $R_{t+1} = r(S_t, A_t)$ denote the reward received after the action $A_t$ is taken in state $S_t$. The discounted return from time $t$ is
+\begin{equation*}
+  G_t \;=\; \sum_{k=0}^{\infty} \gamma^{k} R_{t+k+1}.
+\end{equation*}
+
+The agent's objective is to maximise the expected discounted return from the start of an episode,
+\begin{equation*}
+  J(\pi) \;=\; \mathbb{E}_{\pi}\!\left[ G_0 \right]
+         \;=\; \mathbb{E}_{\pi}\!\left[ \sum_{t=0}^{\infty} \gamma^{t} R_{t+1} \right],
+\end{equation*}
+the expectation being over the initial state and the trajectory it generates. An optimal policy is any
+$\pi^{\star} \in \arg\max_{\pi} J(\pi)$.
+
+Where the agent acts for a fixed number of steps $n$ rather than indefinitely, the corresponding finite-horizon objective is
+\begin{equation*}
+  J_{n}(\pi) \;=\; \mathbb{E}_{\pi}\!\left[ \sum_{t=0}^{n-1} \gamma^{t} R_{t+1} \right].
+  \label{eq:objective-finite}
+\end{equation*}
+
 \subsection{Value Functions}
 
-A value function is simply an estimate how good it is for the agent to be in a given state \cite[Sec.~3.7]{sutton2018}.
+A value function is simply an estimate of how good it is for the agent to be in a given state \cite[Sec.~3.7]{sutton2018}.
 
-For Markov Decision Proccesses, we define the state-value function\cite[Sec.~3.7]{sutton2018} as 
-
+For Markov decision processes, we define the state-value function
+\cite[Sec.~3.7]{sutton2018} as
 \begin{align*}
-V_{\pi}(s) &= \, \mathbb{E}_{\pi} [G_t | S_t = s] \\
-&= \, \mathbb{E}_{\pi} \left[ \sum_{k=0}^{\infty} \gamma^k R_{t+k+1} | S_t = s \right],
+  V_{\pi}(s) &= \mathbb{E}_{\pi} \left[ G_t \mid S_t = s \right] \nonumber \\
+             &= \mathbb{E}_{\pi} \left[ \sum_{k=0}^{\infty} \gamma^k R_{t+k+1}
+                \,\middle|\, S_t = s \right],
 \end{align*}
-
 where $R_{t+1}$ represents the reward from action $A_t$ taken in state $S_t$.
 
-We can similarly define a function that tells us the expected return if we take action $a$ in state $s$, named the action-value function\cite[Sec.~3.7]{sutton2018}
-
+We can similarly define a function that tells us the expected return if we take action $a$ in state $s$, named the action-value function
+\cite[Sec.~3.7]{sutton2018}
 \begin{align*}
-q_{\pi} (s,a) &= \, \mathbb{E}_{\pi} [G_t | S_t = s, A_t = a] \\
-&= \, \mathbb{E}_{\pi} \left[ \sum_{k=0}^{\infty} \gamma^k R_{t+k+1} | S_t = s, A_t = a\right].
+  q_{\pi}(s,a) &= \mathbb{E}_{\pi} \left[ G_t \mid S_t = s,\, A_t = a \right] \nonumber \\
+               &= \mathbb{E}_{\pi} \left[ \sum_{k=0}^{\infty} \gamma^k R_{t+k+1}
+                  \,\middle|\, S_t = s,\, A_t = a \right].
+\end{align*}
+
+Conditioning on the action taken in state $s$ and the total law of expecation gives
+\begin{align*}
+  V_{\pi}(s) &= \mathbb{E}_{\pi}\!\left[ G_t \mid S_t = s \right] \\
+             &= \sum_{a \in \mathcal{A}} \pi(a \mid s)\,
+                \mathbb{E}_{\pi}\!\left[ G_t \mid S_t = s,\, A_t = a \right] \\
+             &= \sum_{a \in \mathcal{A}} \pi(a \mid s)\, q_{\pi}(s,a).
 \end{align*}
 
 \subsection{Temporal-Difference Learning}
 
-Temporal-Difference (TD) methods use experience to update the estimate, without waiting for the final outcome\cite[Sec.~6]{sutton2018}.
+Temporal-difference (TD) methods update their estimates using other estimates, without waiting for the final outcome \cite[Sec.~6]{sutton2018}.
 
-The simplest TD method makes the update 
-
+The simplest TD method makes the update
 $$
-V(S_t) \leftarrow V(S_t) + \alpha \left[ R_{t+1} + \gamma V(S_{t+1}) - V(S_t) \right].
+  V(S_t) \leftarrow V(S_t)
+  + \alpha \left[ R_{t+1} + \gamma V(S_{t+1}) - V(S_t) \right],
+  \label{eq:td0}
 $$
-
-\subsection{Q-Learning}
-Now that we know what an action-value function is, we can define Q-learning~\cite{watkins1992q}.
-
-Q-learning is a TD method and is defined by the update \cite[Sec.~6.5]{sutton2018}
-
+where $\alpha \in (0,1]$ is the learning rate. The bracketed quantity is called the \emph{TD error},
 $$
-Q(S_t,A_t) \leftarrow Q(S_t, A_t) + \alpha \left[ R_{t+1} + \gamma \max_{a} Q(S_{t+1},a) - Q(S_t,A_t) \right].
+  \delta_t \;=\; R_{t+1} + \gamma V(S_{t+1}) - V(S_t).
 $$
 
-Q-learning~\cite{watkins1992q} is an algorithm often used for single-agent learning, but it can also be applied to multi-agent settings~\cite{claus1998dynamics}.
+Here $R_{t+1} + \gamma V(S_{t+1})$ is the \emph{TD target}: an estimate of $V(S_t)$ formed after observing one step of real experience. The TD error is therefore the gap between the current prediction and a better-informed one.
 
-\subsection{Boltzmann Exploration} 
+\subsection{Cooperative Markov Games}
+\label{sec:markov-games}
 
-Exploration is the process of choosing actions, and exploitative exploration \cite{watkins1992q} is the process of choosing the best action with probability p.
+So far, we have only examined single agents. Since this project is about multi-agents, let us introduce some notiations and definitions!
 
-A popular exploitative exploration strategy is the Boltzmann Exploration:
+\begin{definition}[Cooperative Markov game]
+A cooperative Markov game \cite{matignon2012survey} is a tuple $\langle \mathcal{N}, \mathcal{S}, \{\mathcal{A}^{i}\}_{i \in \mathcal{N}}, P, r, \gamma, \rho_0 \rangle$, where $\mathcal{N} = \{1, \dots, n\}$ is a finite set of agents and $\mathcal{A}^{i}$ is the finite action set of agent $i$. Writing $\mathcal{A} = \mathcal{A}^{1} \times \cdots \times \mathcal{A}^{n}$ for the joint action space, with elements $\mathbf{a} = (a^{1}, \dots, a^{n})$, the transition kernel is $p(s' \mid s, \mathbf{a}) = \mathbb{P}(S_{t+1} = s' | S_t = s, A_t = \mathbf{a})$ and $r : \mathcal{S} \times \mathcal{A} \to \mathbb{R}$ is a single reward function shared by every agent.
+\end{definition}
 
+The single shared $r$ is what makes the game cooperative. In a general-sum Markov game each agent has its own reward function; here they succeed or fail together.
+
+We write $\mathbf{a}^{-i}$ for the actions of all agents other than $i$, so that $\mathbf{a} = \left( a^{i}, \mathbf{a}^{-i} \right)$. Each agent follows its own policy $\pi^{i}(a^{i} \mid s)$, choosing its action without seeing what the others are about to do, so the joint policy factorises as
 $$
-\mathbb{P}(a) = \frac{e^{\frac{Q(a)}{T}}}{\sum_{a'}^{}e^{\frac{Q(a')}{T}}} 
+  \bm{\pi}(\mathbf{a} \mid s) \;=\; \prod_{i=1}^{n} \pi^{i}(a^{i} \mid s).
 $$
 
-where $a$ is the action, $a' \in A$ , and T is the temperature.
-
-Let's have a look at a formula that takes Q-Learning and applies it to join multi agents where the agents are joint action learners \cite{claus1998dynamics}
-
-Instead of using the ``q-value``, let's use the expected value as described by Claus and Boutilier \cite{claus1998dynamics}:
-
+The definitions of "Returns and the Objective" section carry over with $a$ replaced by $\mathbf{a}$ and $\pi$ by $\bm{\pi}$, so the agents share the single objective
 $$
-EV(a^i) = \sum_{a^{-i} \in A_{-i} }^{} Q(a^{-i} \cup \{a^i\}) \Pi_{j \neq i}^{}\mathbb{P}_{a^{-i}[j]}^{i}.
+  J(\bm{\pi}) \;=\; \mathbb{E}_{\bm{\pi}}\!\left[
+    \sum_{t=0}^{\infty} \gamma^{t} R_{t+1} \right],
+  \qquad
+  \bm{\pi}^{\star} \in \arg\max_{\bm{\pi}} J(\bm{\pi}).
 $$
+
+\subsubsection*{The stateless case}
+
+The games used in this project have a single state and are played repeatedly so that the agents have time to learn. Setting $\lvert \mathcal{S} \rvert = 1$ removes $P$, $\rho_0$ and $\gamma$ from our Cooperative Markov game definition, leaving $\langle \mathcal{N}, \{\mathcal{A}^{i}\}, r \rangle$ with $r : \mathcal{A} \to \mathbb{R}$, and our objective reduces to
+$$
+  J(\bm{\pi}) \;=\; \sum_{\mathbf{a} \in \mathcal{A}} r(\mathbf{a})
+  \prod_{i=1}^{n} \pi^{i}(a^{i}).
+$$
+
+% WRITE (2--3 sentences): each agent is now solving a multi-armed bandit
+% problem, but a non-stationary one, because the rewards its own actions earn
+% depend on policies that are themselves still changing. This is why the
+% convergence guarantees for $Q$-learning do not apply here, and it is the
+% cleanest statement of why this problem is hard even after every source of
+% single-agent difficulty has been stripped away.
+
+\cite{claus1998dynamics, zhao2024}.
+
+\subsection{Benchmark Games}
+
+As mentioned in our introduction, we have 2 games that we are going to use for benchmarking. We have simple 3x3 matrices that represent our environments. Game 1 is the \emph{climbing game} which is designed to have a trap for our agents; the optimal action is hidden by negative rewards. The \emph{penalty game} is interesting because it has 2 optima, and if both agents pick their own optimal actions, the joint action will be suboptimal.
+
+These 2 games are created by Claus \cite{claus1998dynamics}.
+
+The \emph{climbing game} has reward matrix
+$$
+  r_{\text{climb}} =
+  \begin{pmatrix}
+    11 &   -30 & 0 \\
+    -30 &   7 & 6 \\
+     0 & 0 & 5
+  \end{pmatrix},
+$$
+where agent $1$ selects the row and agent $2$ the column.
+
+The \emph{penalty game} has reward matrix
+$$
+  r_{\text{pen}}(k) =
+  \begin{pmatrix}
+     10 & 0 & k \\
+     0 & 2 &  0 \\
+    k & 0 &  10
+  \end{pmatrix},
+  \qquad k \le 0,
+$$
+with $k$ a parameter controlling the severity of the penalty.
+
+\subsection{Miscoordination}
+\label{sec:miscoordination}
+
+Informally, if we have multiple individual optimal actions, and each agent chooses their own individual optimal action, it does not mean that that is the joint optimal action; that is miscoordination.
+
+The Nash equilibrium was developed by John Nash \cite{nash1951} and is commonly used in game theory. It describes a strategy that is stable, in the sense that no agent can do better by deviating on its own, but not necessarily optimal.
+
+\begin{definition}[Best response]
+\label{def:best-response}
+An action $a^{i} \in \mathcal{A}^{i}$ is a \emph{best response} to
+$\mathbf{a}^{-i}$ if
+$$
+  r\!\left( a^{i}, \mathbf{a}^{-i} \right) \;\ge\;
+  r\!\left( b^{i}, \mathbf{a}^{-i} \right)
+  \qquad \text{for every } b^{i} \in \mathcal{A}^{i}.
+$$
+\end{definition}
+
+The notation $\mathbf{a}^{-i}$ denotes the actions of all agents except agent $i$, therefore $\left( b^{i}, \mathbf{a}^{-i} \right)$ is the joint action in which agent $i$ plays $b^{i}$ and every other agent plays as in $\mathbf{a}$.
+
+In other words, given the actions of the other agents, the best response is the action that produces the highest reward.
+
+\begin{definition}[Pure-strategy Nash equilibrium]
+\label{def:nash}
+A joint action $\mathbf{a} \in \mathcal{A}$ is a \emph{pure-strategy Nash
+equilibrium} if $a^{i}$ is a best response to $\mathbf{a}^{-i}$ for every
+agent $i \in \mathcal{N}$.
+\end{definition}
+
+We have that all optimal actions are Nash equilibrium, but not the other way round.
+
+\begin{definition}[Miscoordination]
+\label{def:miscoordination}
+Let $\mathbf{a}$ and $\mathbf{b}$ be distinct optimal joint actions. Miscoordination occurs when the agents play components drawn from different optima, that is when the realised joint action is $\left( a^{1}, b^{2} \right)$ with $\mathbf{a} \ne \mathbf{b}$. The resulting joint action need not be a Nash equilibrium.
+\end{definition}
+
+Let us look at a concrete example, the \emph{penalty game}. For any $k \leq 0$, we have two optimal joint actions: $(1,1)$ and $(3,3)$. Recall that agent 1 selects the row, and since we have two optimal rows, let us say that it picks the Nash equilibrium row 1. Same for agent 2, it picks the Nash equilibrium column 3. The result is the entry $(1,3)$, which will give us a reward of $k$, which is suboptimal.
+
+Now let us assume that agent 2 has picked column 2. Row 2 is the best response, and by symmetry column 2 is the best response to row 2, so $(2,2)$ is a Nash equilibrium. However it pays only two, far below the optimum of ten. An agent playing row 2 cannot be punished whatever its partner does, since row 2 and column 2 are both $(0,2,0)$, so the fear of miscoordination pulls both agents towards a joint action worth a fifth of the optimum. The smaller $k$ is, the stronger that pull.
+
+\subsection{Relative Overgeneralisation}
+\label{sec:overgeneralisation}
+
+Relative overgeneralisation is when the agents never find the optimum, because while they are still learning it does not look like the optimum.
+
+An agent cannot evaluate its own actions in isolation. The reward it receives for an action depends on what its partner does at the same time, so early in training, when the partner is still exploring more or less at random, the agent effectively judges each of its actions by the average reward that action earns across everything the partner might do. If the action belonging to the optimal joint action happens to be punished severely when the partner guesses wrong, that average can be poor, and the agent learns to avoid it.
+
+\begin{definition}[Relative overgeneralisation]
+\label{def:ro}
+\emph{Relative overgeneralisation} occurs when an agent's component of the optimal joint action does not earn the highest average reward against the actions its partners are currently taking. The agent's own learning rule then drives it away from the optimum \cite{zhao2024}.
+\end{definition}
+
+The climbing game is built to cause exactly this. Suppose agent 2 is still exploring uniformly, so each of its three columns is equally likely. Averaging each of agent 1's rows across the three columns gives
+\begin{align*}
+  \text{row } 1: \quad \tfrac{1}{3}\left( 11 - 30 + 0 \right) &= -\tfrac{19}{3} \approx -6.33, \\
+  \text{row } 2: \quad \tfrac{1}{3}\left( -30 + 7 + 6 \right) &= -\tfrac{17}{3} \approx -5.67, \\
+  \text{row } 3: \quad \tfrac{1}{3}\left( 0 + 0 + 5 \right)   &= \phantom{-}\tfrac{5}{3} \approx \phantom{-}1.67.
+\end{align*}
+
+The optimal joint action is $(1,1)$, so agent 1 needs to play row 1. But row 1 has the worst average of the three. Row 3, which contains no payoff larger than five, has the best average by a wide margin. An agent judging its actions this way learns to play row 3 and never discovers the eleven.
 
 \subsection{Policy Gradient Methods}
 
-Let $\boldsymbol{\theta} \in \mathbb{R}^{d'}$ denote the policy's parameter vector\cite[Sec.~13]{sutton2018}.
+Let $\bm{\theta} \in \mathbb{R}^{d'}$ denote the policy's parameter vector \cite[Sec.~13]{sutton2018}.
 
 All methods that follow the following general schema are called policy gradient methods
-
 $$
-\boldsymbol{\theta}_{t+1} = \boldsymbol{\theta}_t + \alpha \, \widehat{\nabla J(\boldsymbol{\theta}_t)}.
-$$
-
-Methods that learn approximations to both policy and value functions are often called actor–critic methods, where the actor is the learned policy, and critic is the learned value function\cite[Sec.~13]{sutton2018}. 
-
-\subsection{The Advantage Function and Generalised Advantage Estimation}
-
-We define the advantage function\cite{schulman2018}
-
-$$
-A_{\pi, \gamma} (S_t, A_t) = Q_{\pi, \gamma} (S_t, A_t) - V_{\pi, \gamma} (S_t). 
+  \bm{\theta}_{t+1} = \bm{\theta}_t + \alpha \, \widehat{\nabla J(\bm{\theta}_t)}.
 $$
 
-Intuitively, the advantage function is the value of this particular action minus the average value over our current policy, meaning how much better is this specific action than what I would do in this state normally.
+Methods that learn approximations to both policy and value functions are often called actor-critic methods, where the actor is the learned policy and the critic is the learned value function \cite[Sec.~13]{sutton2018}.
 
-The generalized advantage estimator $GAE(\gamma, \lambda)$ is defined as
+\subsection{The Advantage Function}
+
+We define the advantage function \cite{schulman2016}
+$$
+  A_{\pi}(s, a) = q_{\pi}(s, a) - V_{\pi}(s).
+$$
+
+Intuitively, the advantage function is the value of this particular action minus the average value over our current policy, meaning how much better this specific action is than what we would normally do in this state.
+
+Proximal policy optimisation constrains each update using the probability ratio
+$$
+  r_{t}(\theta) \;=\;
+  \frac{\pi_{\theta}(a_{t} \mid s_{t})}
+       {\pi_{\theta_{\mathrm{old}}}(a_{t} \mid s_{t})},
+$$
+maximising the clipped surrogate objective
+$$
+  L^{\mathrm{CLIP}}(\theta) \;=\; \mathbb{E}_{t}\!\left[
+    \min\!\left(
+      r_{t}(\theta) \hat{A}_{t},\;
+      \mathrm{clip}\!\left( r_{t}(\theta), 1-\epsilon, 1+\epsilon \right)
+      \hat{A}_{t}
+    \right)
+  \right]
+$$
+\cite{schulman2017ppo}.
+
+\begin{definition}[Clip Function]
+For $x \in \mathbb{R}$ and bounds $l \le u$, the clip function is
+$$
+  clip(x, l, u) \;=\; \max\!\left( l, \min(x, u) \right)
+  \;=\;
+  \begin{cases}
+    l & \text{if } x < l, \\
+    x & \text{if } l \le x \le u, \\
+    u & \text{if } x > u,
+  \end{cases}
+$$
+that is, $x$ restricted to the interval $[l, u]$.
+\end{definition}
+
+The motivation for the clipping function is that it prevents the probability ratio from moving away too much from the value one \cite{schulman2017ppo}.
+
+Since there is only one state, $V_{\bm{\pi}}$ reduces to the single number $\mathbb{E}_{\bm{\pi}}[r]$, and advantage becomes $A(\mathbf{a}) = r(\mathbf{a}) - \mathbb{E}_{\bm{\pi}}[r]$.
+
+\subsection{Notation}
+
+\begin{table}[H]
+  \centering
+  \begin{tabular}{ll}
+    \toprule
+    Symbol & Meaning \\
+    \midrule
+    $\mathcal{N}$, $n$ & set of agents, number of agents \\
+    $\mathcal{S}$, $s$ & state space, a state \\
+    $\mathcal{A}^{i}$, $a^{i}$ & action set of agent $i$, an action of agent $i$ \\
+    $\mathcal{A}$, $\mathbf{a}$ & joint action space, a joint action \\
+    $\mathbf{a}^{-i}$ & actions of all agents other than $i$ \\
+    $r$ & shared reward function \\
+    $\gamma$, $\alpha$ & discount factor, learning rate \\
+    $\pi^{i}$, $\bm{\pi}$ & policy of agent $i$, joint policy \\
+    $G_t$, $J$ & return, objective \\
+    $V_{\pi}$, $q_{\pi}$, $A_{\pi}$ & state-value, action-value, advantage \\
+    $\mathrm{EU}^{i}$ & expected utility of an individual action \\
+    $T$, $\varepsilon$ & Boltzmann temperature, exploration rate \\
+    \bottomrule
+  \end{tabular}
+  \caption{Notation used throughout.}
+  \label{tab:notation}
+\end{table}
+
+\section{Taming Miscoordination}
+
+\subsection{\texorpdfstring{$Q$}{Q}-Learning}
+
+Now that we know what an action-value function is, we can define $Q$-learning \cite{watkins1992q}.
+
+$Q$-learning is a TD method and is defined by the update \cite[Sec.~6.5]{sutton2018}
+$$
+  Q(S_t,A_t) \leftarrow Q(S_t, A_t)
+  + \alpha \left[ R_{t+1} + \gamma \max_{a} Q(S_{t+1},a) - Q(S_t,A_t) \right].
+$$
+
+$Q$-learning \cite{watkins1992q} is an algorithm often used for single-agent learning, but it can also be applied to multi-agent settings \cite{claus1998dynamics}.
+
+In this project, we consider a stateless game, so we can use the formulation described by Caroline and Craig \cite{claus1998dynamics}
 
 $$
-\hat{A_{t}}^{GAE(\gamma, \lambda)} = \sum_{l=0}^{\infty} (\gamma \lambda)^l \delta_{t+l}^{V}.
+Q(A_t) \leftarrow Q(A_t) + \alpha (R_{t+1}-Q(A_t)).
 $$
 
-\subsection{Proximal Policy Optimisation}
+\section{Taming Overgeneralisation}
+
+\subsection{Optimistic Deep Q-Learning}
+This is for \cite{omidshafiei2017}
+
+\subsection{Optimistic MAPPO}
+
+\subsubsection{Proximal Policy Optimisation}
 
 Let us define $r_t(\theta)$ \cite{schulman2017ppo}
 
@@ -168,20 +376,11 @@ $$
 
 Need to come back to this later cause idk what is going on
 
-\section{Taming Miscoordination}
-
-Now we can compare how our system learns between JAL and IL.
-
-\section{Taming Overgeneralisation}
-
-\subsection{Optimistic Deep Q-Learning}
-This is for \cite{omidshafiei2017}
-
-\subsection{Optimistic MAPPO}
+\subsubsection{A2C}
 
 \subsubsection{MAPPO}
 
-Before getting into Optimistic MAPPO, we need to understand MAPPO - Multi-Agent Proximal Policy Optimisation. We are going to reword Appendix A (MAPPO Details) from Chao Yu and Akash Velu \cite{yu2022} to make it a bit simpler and remove the unneccessary details.
+Before getting into Optimistic MAPPO, we need to understand MAPPO (Multi-Agent Proximal Policy Optimisation). We are going to reword Appendix A (MAPPO Details) from Chao Yu and Akash Velu \cite{yu2022} to make it a bit simpler and remove the unneccessary details.
 
 We are going to introduce 2 neural networks. If the agents are not all identical, we can give each network their own pair of neural networks. However, if all agents are identical, we can simply use 1 pair of networks for all the agents.
 
@@ -220,7 +419,11 @@ $$
 A_t^{GAE(\lambda, \gamma)} = \sum_{l=0}^{\infty} (\gamma \lambda)^l \delta_{t+l},
 $$
 
-where $\delta_t$ denotes the Temporal Difference (TD) error.
+where $\delta_t$ denotes the Temporal Difference (TD) error
+
+$$
+\delta_t = r_t + \gamma V(s_{t+1}) - V(s_t).
+$$
 
 \section{Conclusion}
 
