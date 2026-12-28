@@ -126,6 +126,24 @@ $$
 
 Here $R_{t+1} + \gamma V(S_{t+1})$ is the \emph{TD target}: an estimate of $V(S_t)$ formed after observing one step of real experience. The TD error is therefore the gap between the current prediction and a better-informed one.
 
+\subsection{\texorpdfstring{$Q$}{Q}-Learning}
+
+$Q$-learning \cite{watkins1992q} is a TD method and is defined by the update \cite[Sec.~6.5]{sutton2018}
+$$
+  Q(S_t,A_t) \leftarrow Q(S_t, A_t)
+  + \alpha \left[ R_{t+1} + \gamma \max_{a} Q(S_{t+1},a) - Q(S_t,A_t) \right].
+$$
+
+$Q$-learning is an algorithm often used for single-agent learning, but it can also be applied to multi-agent settings \cite{claus1998dynamics}.
+
+In this project, we consider a stateless game, so we can use the formulation described by Caroline and Craig \cite{claus1998dynamics}
+
+$$
+Q(A_t) \leftarrow Q(A_t) + \alpha (R_{t+1}-Q(A_t)).
+$$
+
+When agent i is learning in a non-stationary environment, the convergence of Q-values is not guaranteed \cite{claus1998dynamics}.
+
 \subsection{Cooperative Markov Games}
 \label{sec:markov-games}
 
@@ -336,24 +354,6 @@ Since there is only one state, $V_{\bm{\pi}}$ reduces to the single number $\mat
 
 \section{Taming Miscoordination}
 
-\subsection{\texorpdfstring{$Q$}{Q}-Learning}
-
-$Q$-learning \cite{watkins1992q} is a TD method and is defined by the update \cite[Sec.~6.5]{sutton2018}
-$$
-  Q(S_t,A_t) \leftarrow Q(S_t, A_t)
-  + \alpha \left[ R_{t+1} + \gamma \max_{a} Q(S_{t+1},a) - Q(S_t,A_t) \right].
-$$
-
-$Q$-learning is an algorithm often used for single-agent learning, but it can also be applied to multi-agent settings \cite{claus1998dynamics}.
-
-In this project, we consider a stateless game, so we can use the formulation described by Caroline and Craig \cite{claus1998dynamics}
-
-$$
-Q(A_t) \leftarrow Q(A_t) + \alpha (R_{t+1}-Q(A_t)).
-$$
-
-When agent i is learning in a non-stationary environment, the convergence of Q-values is not guaranteed \cite{claus1998dynamics}.
-
 \subsection{Motivation}
 
 Let us run a simple Q-learning script with $\varepsilon$-greedy exploration\cite[Sec.~2.2]{sutton2018} on the penalty game and analyse the results. 
@@ -361,11 +361,21 @@ Let us run a simple Q-learning script with $\varepsilon$-greedy exploration\cite
 The set up is as follows:
 
 \begin{itemize}
-\item neither agent will observe the actions performed by the other agent, or the q-table,
-\item we are going to use the penalty game to demonstrate miscoordination by testing various values of k,
-\item Q is initialised with a normal distribution, mean 0 and variance $1e-6$,
-\item the value of $\varepsilon$ starts at $1$ and decays by a factor of $0.998$, with a minumum value of $0.001$,
-\item for every point, we run the experiment 1000 times and take the average.
+\item neither agent observes the other's action or $Q$-table,
+\item we use the penalty game, sweeping $k$ to vary the cost of
+      miscoordinating while leaving every other entry of the matrix
+      unchanged,
+\item $Q$ is initialised to zero, and ties in the greedy action are broken
+      uniformly at random,
+\item action selection is $\varepsilon$-greedy,
+      with $\varepsilon$ starting at $1$, decaying by a factor of $0.998$ each
+      round, and floored at $0.01$, which it reaches at round $2300$,
+\item the learning rate is held constant at $\alpha = 0.1$ unless stated
+      otherwise, and is swept over $\{0.01, 0.05, 0.1, 0.2, 0.5\}$ in
+      \cref{fig:miscoordination-tuning},
+\item each run lasts $5000$ rounds, and each reported point is the proportion
+      of $1000$ independent runs in which the agents' final greedy actions
+      form an optimal joint action.
 \end{itemize}
 
 \begin{definition}[$\varepsilon$-greedy exploration]
@@ -390,14 +400,14 @@ The set up is as follows:
     \midrule
     $0$ & 100.0\% & 0.0\% \\
     $-4$ & 100.0\% & 0.0\% \\
-    $-8$ & 96.8\% & 3.2\% \\
-    $-12$ & 65.8\% & 34.2\% \\
+    $-8$ & 95.7\% & 4.3\% \\
+    $-12$ & 65.1\% & 34.9\% \\
     $-14$ & 44.8\% & 55.2\% \\
-    $-16$ & 30.6\% & 69.4\% \\
-    $-20$ & 13.6\% & 86.4\% \\
-    $-25$ & 5.6\% & 94.4\% \\
-    $-30$ & 2.2\% & 97.8\% \\
-    $-35$ & 0.9\% & 99.1\% \\
+    $-16$ & 32.9\% & 67.1\% \\
+    $-20$ & 12.4\% & 87.6\% \\
+    $-25$ & 3.6\% & 96.4\% \\
+    $-30$ & 2.5\% & 97.5\% \\
+    $-35$ & 1.1\% & 98.9\% \\
     \bottomrule
   \end{tabular}
   \caption{Final outcomes of independent $Q$-learning on the penalty
@@ -405,12 +415,14 @@ The set up is as follows:
   action their agents' final greedy policies select: \emph{optimal}
   pays ten and \emph{safe} is the joint action $(2,2)$, paying two.
   Each row is 1000 independent runs of 5000
-  rounds with $\alpha = 0.1$. No run finished on a cell paying $k$ or on one
+  rounds with $\alpha = 0.1$. The two columns sum to
+  100\% in every row. No run finished on a cell paying $k$ or on one
   paying zero, since neither is a Nash equilibrium and so neither is a
   resting point; failing to reach an optimum therefore means settling
   on $(2,2)$, and on nothing else.}
   \label{tab:outcomes}
 \end{table}
+
 
 There is a clear pattern, as the penalty increases, our agents converge to a safe option instead of the actual optimal joint action. The reason for them converging to a safe option, in particular, the (2,2) entry, is that for both agent 1 and agent 2, their rewards are (0, 2, 0), and so indepdent of each other, their best option is always the 2nd entry. This is how miscoordination occurs. For fairly large values of k, there is no punishment for miscoordination and hence the agents converge to the true joint optimal action. We tested various values of alpha to show that that is not the cause of this phenomenen, as we can see, all alpha's have the same trend, just at slightly different rates.
 
@@ -429,9 +441,40 @@ subject of \cref{sec:overgeneralisation}. The collapse in
 meet. For the remainder of this section we set the second problem aside and
 ask how the first might be addressed.
 
-\subsection{Independent Learner vs Joint Action Learner}
+So one might think that we can simply fix this by just observing the actions of the other agents while learning the Q-values.
 
-An independent learner\cite{claus1998dynamics} algorithm is an algorithm where the agents learn the Q-values without considering the actions performed by other agents. On the other hand, a joint action learner\cite{claus1998dynamics} algorithm that learns Q-values for joint actions isntead of individual actions.
+An independent learner\cite{claus1998dynamics} (IL) algorithm is an algorithm where the agents learn the Q-values without considering the actions performed by other agents. On the other hand, a joint action learner\cite{claus1998dynamics} algorithm that learns Q-values for joint actions isntead of individual actions.
+
+We already considered an IL in our motivation, so now let us look at JALs.
+
+For JALs, the algorithm maintains beliefs on what the other agents are going to play. "In general, agent i assesses the expected value of its individual action $a^i$ to be" \cite{claus1998dynamics}
+
+$$
+EV(a^i) = \sum_{a^{-i} \in A_{-i}}^{} Q(a^{-i} \cup \{ a^i \}) \prod_{j \neq i}^{} \{ Pr_{a^{-i}[j]}^{i}) \}.
+$$
+
+But what do all these terms mean?? 
+
+$Q(a^{-i} \cup \{ a^i \})$ is the joint Q-value between the action of of every single agent except i $(a^{-i} \in A_{-i})$ and the action of agent i $(\{ a^i \})$
+
+$Pr_{a^{-i}[j]}^{i}$ something to do with the belief of other agents, the product of picking each action by the other agents?
+
+Claude suggested formula:
+$$
+\mathrm{EV}^{i}\!\left( a^{i} \right)
+  = \sum_{\mathbf{a}^{-i} \in \mathcal{A}^{-i}}
+    Q\!\left( a^{i}, \mathbf{a}^{-i} \right)\,
+    \hat{\pi}^{-i}\!\left( \mathbf{a}^{-i} \right)
+$$
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.75\textwidth]{figures/code/jal_tuning.png}
+  \caption{Proportion of runs in which two joint action learners reach the optimal joint action in the penalty game. Each point is 1000 independent runs of 5000 rounds with $\varepsilon$-greedy exploration decaying from 1 to 0.01, as in Figure~\ref{fig:miscoordination-tuning}, but each agent now observes its partner's actions. Dashed lines are individual learning rates $\alpha \in \{0.01, 0.05, 0.1, 0.2, 0.5\}$; the solid line is the best learning rate at each $k$. Observing the partner does not prevent the collapse as $k$ decreases.}
+  \label{fig:jal-tuning}
+\end{figure}
+
+So as we can see, simply looking at other agent's actions has not helped. So fine tuning did not help, looking at other actions did not help, so our last hope is trying to improve exploration. And that is exactly what we are going to do for the rest of this chapter. Specifically, exploration with optimism.
 
 \section{Taming Overgeneralisation}
 

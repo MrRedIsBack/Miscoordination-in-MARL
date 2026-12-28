@@ -49,6 +49,9 @@ Implementations
 ---------------
 `play_one_game`   plain Python, one game, written to mirror the update rule
                   line for line. Slow, checkable by eye.
+
+Q is initialised to exactly zero throughout, and ties in the greedy action
+are broken uniformly at random rather than by index order.
 `play_many_games` the same algorithm with games stacked into array rows, so
                   they all advance together. Roughly 1000x faster.
 `check_implementations_agree` runs both and compares, so the fast one is not
@@ -67,9 +70,18 @@ N_SEEDS   = 1000      # independent games behind each measured point
 N_ROUNDS  = 5000      # rounds played in each game
 N_ACTIONS = 3
 
+EXPLORATION = "egreedy"   # "egreedy" or "boltzmann"
+
 EPS_START = 1.0       # exploration rate at round 0 (every action random)
 EPS_MIN   = 0.01      # floor it decays to
 EPS_DECAY = 0.998     # multiplied by this each round
+
+# Boltzmann temperature schedule. Note that unlike epsilon, T is not
+# scale-free: how random the policy is depends on the size of the Q
+# differences relative to T, and those differences grow with |k|.
+T_START = 50.0
+T_MIN   = 0.1
+T_DECAY = 0.998
 
 K_GRID = [0, -2, -4, -6, -8, -10, -12, -14, -16, -18, -20, -25, -30, -35]
 ALPHAS = [0.01, 0.05, 0.1, 0.2, 0.5]
@@ -95,7 +107,7 @@ MISCOORD_CELLS = {(0, 2), (2, 0)}   # pay k: components of different optima
 OUTCOMES = ("optimal", "safe", "miscoordinated", "other")
 
 FIGURE_TUNING   = "latex/figures/code/miscoordination_tuning"
-TABLE_OUTCOMES  = "latex/figures/code/outcome_table.tex"
+TABLE_OUTCOMES  = "latex/figures/code/miscoordination_tuning_outcome_table.tex"
 
 # rows to include in the LaTeX table (a subset of K_GRID, to keep it readable)
 TABLE_K = [0, -4, -8, -12, -14, -16, -20, -25, -30, -35]
@@ -135,6 +147,22 @@ def classify_outcome(action_1, action_2):
     return "other"
 
 
+def argmax_random_tiebreak(values, rng):
+    """
+    Index of the largest entry, with ties broken uniformly at random rather
+    than by position.
+
+    numpy's argmax returns the FIRST maximal index, so with Q initialised to
+    zero every agent would prefer action 0 before it had learned anything.
+    That would make the two optima of the penalty game non-symmetric by
+    accident. Accepts a 1-D array or a 2-D array of rows.
+    """
+    v = np.atleast_2d(values)
+    is_best = v == v.max(axis=1, keepdims=True)
+    picks = (rng.random(v.shape) * is_best).argmax(axis=1)
+    return picks if np.ndim(values) > 1 else int(picks[0])
+
+
 # ---------------------------------------------------------------------------
 # reference implementation: one game, written to be read
 # ---------------------------------------------------------------------------
@@ -143,19 +171,20 @@ def play_one_game(payoff, alpha, rng, start=EPS_START, decay=EPS_DECAY,
     """
     Play a single game; return the agents' final greedy actions.
 
-    Q starts at (almost) zero. The tiny random offsets exist only so that
-    argmax breaks ties at random; without them every agent would prefer
-    action 0 before learning anything.
+    Q starts at exactly zero; ties in the greedy action are broken uniformly
+    at random by argmax_random_tiebreak.
     """
-    Q1 = rng.uniform(0.0, 1e-6, size=N_ACTIONS)
-    Q2 = rng.uniform(0.0, 1e-6, size=N_ACTIONS)
+    Q1 = np.zeros(N_ACTIONS)
+    Q2 = np.zeros(N_ACTIONS)
 
     for t in range(N_ROUNDS):
         epsilon = epsilon_at(t, start, decay, floor)
 
         # each agent chooses without seeing the other's choice
-        a1 = rng.integers(0, N_ACTIONS) if rng.random() < epsilon else int(np.argmax(Q1))
-        a2 = rng.integers(0, N_ACTIONS) if rng.random() < epsilon else int(np.argmax(Q2))
+        a1 = (rng.integers(0, N_ACTIONS) if rng.random() < epsilon
+              else argmax_random_tiebreak(Q1, rng))
+        a2 = (rng.integers(0, N_ACTIONS) if rng.random() < epsilon
+              else argmax_random_tiebreak(Q2, rng))
 
         # the environment pays both agents the same reward
         reward = payoff[a1, a2]
@@ -164,40 +193,80 @@ def play_one_game(payoff, alpha, rng, start=EPS_START, decay=EPS_DECAY,
         Q1[a1] = Q1[a1] + alpha * (reward - Q1[a1])
         Q2[a2] = Q2[a2] + alpha * (reward - Q2[a2])
 
-    return int(np.argmax(Q1)), int(np.argmax(Q2))
+    return argmax_random_tiebreak(Q1, rng), argmax_random_tiebreak(Q2, rng)
 
 
 # ---------------------------------------------------------------------------
 # fast implementation: the same algorithm, many games at once
 # ---------------------------------------------------------------------------
+def temperature_at(round_index, start=None, decay=None, floor=None):
+    """
+    Boltzmann temperature: high means near-uniform, low means near-greedy.
+
+    The defaults are read from the module globals at call time rather than
+    bound at definition time, so that reassigning T_START or T_DECAY actually
+    changes the schedule.
+    """
+    start = T_START if start is None else start
+    decay = T_DECAY if decay is None else decay
+    floor = T_MIN if floor is None else floor
+    return max(floor, start * decay ** round_index)
+
+
+def choose_actions_boltzmann(Q, temperature, rng):
+    """
+    Softmax choice for every game at once:
+
+        pi(a) = exp(Q(a)/T) / sum_a' exp(Q(a')/T)
+
+    The max is subtracted before exponentiating, which leaves the result
+    unchanged and prevents overflow when Q/T is large.
+    """
+    logits = Q / temperature
+    logits = logits - logits.max(axis=1, keepdims=True)
+    weights = np.exp(logits)
+    probs = weights / weights.sum(axis=1, keepdims=True)
+
+    # sample one action per row from its own distribution
+    cumulative = probs.cumsum(axis=1)
+    draws = rng.random((Q.shape[0], 1))
+    return np.clip((draws > cumulative).sum(axis=1), 0, N_ACTIONS - 1)
+
+
 def choose_actions(Q, epsilon, rng):
     """
     Epsilon-greedy choice for every game at once. Q has one row per game and
-    one column per action, so Q.argmax(axis=1) is each game's current best
-    action. One uniform draw per game decides explore or exploit.
+    one column per action, so argmax_random_tiebreak gives each game's current
+    best action. One uniform draw per game decides explore or exploit.
     """
     n_games = Q.shape[0]
     explores = rng.random(n_games) < epsilon
     random_actions = rng.integers(0, N_ACTIONS, size=n_games)
-    greedy_actions = Q.argmax(axis=1)
+    greedy_actions = argmax_random_tiebreak(Q, rng)
     return np.where(explores, random_actions, greedy_actions)
 
 
 def play_many_games(payoff, alpha, n_games, rng, start=EPS_START,
-                    decay=EPS_DECAY, floor=EPS_MIN):
+                    decay=EPS_DECAY, floor=EPS_MIN, rule=None):
     """
     Play n_games independent games simultaneously. Behaviourally identical to
     play_one_game, with the games stacked into the rows of an array.
     """
-    Q1 = rng.uniform(0.0, 1e-6, size=(n_games, N_ACTIONS))
-    Q2 = rng.uniform(0.0, 1e-6, size=(n_games, N_ACTIONS))
+    Q1 = np.zeros((n_games, N_ACTIONS))
+    Q2 = np.zeros((n_games, N_ACTIONS))
     game_index = np.arange(n_games)       # addresses one cell per row below
 
-    for t in range(N_ROUNDS):
-        epsilon = epsilon_at(t, start, decay, floor)
+    rule = EXPLORATION if rule is None else rule
 
-        a1 = choose_actions(Q1, epsilon, rng)
-        a2 = choose_actions(Q2, epsilon, rng)
+    for t in range(N_ROUNDS):
+        if rule == "boltzmann":
+            temperature = temperature_at(t)
+            a1 = choose_actions_boltzmann(Q1, temperature, rng)
+            a2 = choose_actions_boltzmann(Q2, temperature, rng)
+        else:
+            epsilon = epsilon_at(t, start, decay, floor)
+            a1 = choose_actions(Q1, epsilon, rng)
+            a2 = choose_actions(Q2, epsilon, rng)
 
         reward = payoff[a1, a2]           # pairs the arrays elementwise
 
@@ -205,11 +274,11 @@ def play_many_games(payoff, alpha, n_games, rng, start=EPS_START,
         Q1[game_index, a1] += alpha * (reward - Q1[game_index, a1])
         Q2[game_index, a2] += alpha * (reward - Q2[game_index, a2])
 
-    return Q1.argmax(axis=1), Q2.argmax(axis=1)
+    return argmax_random_tiebreak(Q1, rng), argmax_random_tiebreak(Q2, rng)
 
 
 def outcome_fractions(payoff, alpha, n_games, rng, start=EPS_START,
-                      decay=EPS_DECAY, floor=EPS_MIN):
+                      decay=EPS_DECAY, floor=EPS_MIN, rule=None):
     """
     Where do the games end up? Returns the fraction landing on each of the
     four kinds of cell, which together sum to one.
@@ -219,16 +288,16 @@ def outcome_fractions(payoff, alpha, n_games, rng, start=EPS_START,
     assumption.
     """
     final_a1, final_a2 = play_many_games(payoff, alpha, n_games, rng, start,
-                                         decay, floor)
+                                         decay, floor, rule)
     labels = [classify_outcome(x, y) for x, y in zip(final_a1, final_a2)]
     return {name: labels.count(name) / len(labels) for name in OUTCOMES}
 
 
 def fraction_optimal(payoff, alpha, n_games, rng, start=EPS_START,
-                     decay=EPS_DECAY, floor=EPS_MIN):
+                     decay=EPS_DECAY, floor=EPS_MIN, rule=None):
     """Fraction of games ending coordinated on an optimal joint action."""
     return outcome_fractions(payoff, alpha, n_games, rng, start,
-                             decay, floor)["optimal"]
+                             decay, floor, rule)["optimal"]
 
 
 # ---------------------------------------------------------------------------
